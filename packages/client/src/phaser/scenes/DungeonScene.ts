@@ -14,6 +14,7 @@ import {
 import { useGameStore, type EnemyView, type MapView, type PlayerView } from '../../ui/store.js';
 import { send, COMBAT_EVENT, type CombatEventDetail } from '../../network/colyseusClient.js';
 import { SPRITE_PIXEL_SIZE } from '../sprites/playerSprites.js';
+import { FLOOR_VARIANT_COUNT, WALL_TOP_HEIGHT, tileTextureKey } from '../sprites/tileSprites.js';
 
 const HP_BAR_WIDTH = TILE_SIZE - 8;
 const HP_BAR_HEIGHT = 4;
@@ -78,7 +79,14 @@ export class DungeonScene extends Phaser.Scene {
 		};
 		this.attackKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
 
+		// Guard the store subscription against a torn-down scene. After
+		// `game.destroy(true)` (e.g. on a page refresh / React effect cleanup)
+		// in-flight Colyseus state changes can still push into Zustand, and the
+		// subscriber would otherwise call `this.add`/`this.cameras` after they
+		// have been nulled by Phaser. `scene.isActive()` is false during and
+		// after shutdown, so this is a clean sentinel.
 		this.unsubscribe = useGameStore.subscribe((state) => {
+			if (!this.scene || !this.scene.isActive()) return;
 			if (state.map && state.map !== this.currentMapRef) {
 				if (this.mapBuilt) {
 					this.clearTilemap();
@@ -111,23 +119,26 @@ export class DungeonScene extends Phaser.Scene {
 		};
 		window.addEventListener(COMBAT_EVENT, this.combatHandler);
 
-		this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+		// Unsubscribe on both shutdown and destroy. SHUTDOWN fires on normal
+		// scene stop; DESTROY fires on `game.destroy()`. Either alone has
+		// race windows during HMR / unmount, so we wire both and make the
+		// teardown idempotent.
+		const teardown = () => {
 			this.unsubscribe?.();
+			this.unsubscribe = undefined;
 			if (this.combatHandler) {
 				window.removeEventListener(COMBAT_EVENT, this.combatHandler);
+				this.combatHandler = undefined;
 			}
-		});
+		};
+		this.events.once(Phaser.Scenes.Events.SHUTDOWN, teardown);
+		this.events.once(Phaser.Scenes.Events.DESTROY, teardown);
 	}
 
 	private buildTilemap(map: MapView): void {
 		const theme = resolveTheme(map.theme);
+		const themeKey = theme.key;
 		const bgInt = hexToInt(theme.background);
-		const floorInt = hexToInt(theme.floor);
-		const floorAltInt = hexToInt(theme.floorAlt);
-		const floorSpeckInt = hexToInt(theme.floorSpeck);
-		const wallInt = hexToInt(theme.wall);
-		const wallTopInt = hexToInt(theme.wallTop);
-		const gridInt = hexToInt(theme.grid);
 
 		this.cameras.main.setBackgroundColor(bgInt);
 
@@ -136,28 +147,33 @@ export class DungeonScene extends Phaser.Scene {
 				const tile = map.tiles[y * map.width + x];
 				const isWall = tile === TileType.Wall;
 				const noise = tileNoise(x, y);
-				const baseColor = isWall ? wallInt : noise > 0.75 ? floorAltInt : floorInt;
-				const rect = this.add
-					.rectangle(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE, baseColor)
-					.setOrigin(0, 0)
-					.setStrokeStyle(1, gridInt);
-				this.tileObjects.push(rect);
 
 				if (isWall) {
-					// Wall "top" band — gives walls a sense of depth.
+					const wallImg = this.add
+						.image(x * TILE_SIZE, y * TILE_SIZE, tileTextureKey(themeKey, 'wall'))
+						.setOrigin(0, 0);
+					this.tileObjects.push(wallImg);
+
+					// Wall "top" ledge band — placed when this wall has a floor tile
+					// directly below it, giving the silhouette some depth.
 					const tileBelowIsFloor = y + 1 < map.height && map.tiles[(y + 1) * map.width + x] !== TileType.Wall;
 					if (tileBelowIsFloor) {
 						const top = this.add
-							.rectangle(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, Math.max(4, TILE_SIZE / 4), wallTopInt)
+							.image(
+								x * TILE_SIZE,
+								(y + 1) * TILE_SIZE - WALL_TOP_HEIGHT,
+								tileTextureKey(themeKey, 'wallTop'),
+							)
 							.setOrigin(0, 0);
 						this.tileObjects.push(top);
 					}
-				} else if (noise > 0.88) {
-					// Sprinkle a small speck on a fraction of floor tiles for biome flavor.
-					const sx = x * TILE_SIZE + (Math.floor(noise * 1000) % (TILE_SIZE - 4)) + 2;
-					const sy = y * TILE_SIZE + (Math.floor(noise * 7919) % (TILE_SIZE - 4)) + 2;
-					const speck = this.add.rectangle(sx, sy, 2, 2, floorSpeckInt).setOrigin(0, 0);
-					this.tileObjects.push(speck);
+				} else {
+					// Pick one of the floor variants deterministically per cell.
+					const variant = Math.floor(noise * FLOOR_VARIANT_COUNT) % FLOOR_VARIANT_COUNT;
+					const floorImg = this.add
+						.image(x * TILE_SIZE, y * TILE_SIZE, tileTextureKey(themeKey, 'floor', variant))
+						.setOrigin(0, 0);
+					this.tileObjects.push(floorImg);
 				}
 			}
 		}

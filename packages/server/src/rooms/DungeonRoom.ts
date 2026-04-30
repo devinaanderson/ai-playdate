@@ -60,7 +60,7 @@ export class DungeonRoom extends Room {
 			}
 		}
 
-		this.spawnDemoEnemy();
+		this.spawnFloorEnemies();
 
 		this.onMessage('*', (client, type, message) => {
 			this.handleMessage(client, { type, ...(message ?? {}) } as ClientMessage);
@@ -79,9 +79,10 @@ export class DungeonRoom extends Room {
 		player.tileY = spawn.y;
 		player.x = spawn.x * TILE_SIZE;
 		player.y = spawn.y * TILE_SIZE;
-		const chosenSprite = options.sprite && PLAYER_SPRITE_KEYS.includes(options.sprite as any)
-			? options.sprite
-			: PLAYER_SPRITE_KEYS[Math.floor(this.rng() * PLAYER_SPRITE_KEYS.length)];
+		const chosenSprite =
+			options.sprite && PLAYER_SPRITE_KEYS.includes(options.sprite as any)
+				? options.sprite
+				: PLAYER_SPRITE_KEYS[Math.floor(this.rng() * PLAYER_SPRITE_KEYS.length)];
 		player.sprite = chosenSprite;
 		this.state.players.set(client.sessionId, player);
 		this.inputs.set(client.sessionId, { direction: null, moveCooldownMs: 0 });
@@ -157,7 +158,7 @@ export class DungeonRoom extends Room {
 		}
 
 		this.state.enemies.clear();
-		this.spawnDemoEnemy();
+		this.spawnFloorEnemies();
 
 		for (const [sessionId, player] of this.state.players) {
 			const spawn = this.findSpawnTile();
@@ -178,39 +179,74 @@ export class DungeonRoom extends Room {
 		logger.info({ roomId: this.roomId, floor: this.state.floor, seed }, 'advanced to new floor');
 	}
 
-	private spawnDemoEnemy(): void {
-		const cx = Math.floor(this.map.width / 2);
-		const cy = Math.floor(this.map.height / 2);
-		let spot = { x: cx, y: cy };
-		if (!isWalkable(this.map, spot.x, spot.y)) {
-			spot = this.findFloorTile() ?? spot;
-		}
-		const scaledHp = ENEMY_MAX_HP + (this.state.floor - 1) * ENEMY_HP_SCALE_PER_FLOOR;
+	private spawnFloorEnemies(): void {
 		const themeKey = (this.state.theme as DungeonThemeKey) || DEFAULT_DUNGEON_THEME;
 		const theme = DUNGEON_THEMES[themeKey] ?? DUNGEON_THEMES[DEFAULT_DUNGEON_THEME];
 		const spriteKey = theme.enemySprite;
-		const enemy = new Enemy();
-		enemy.id = 'boss';
-		enemy.name = ENEMY_DISPLAY_NAMES[spriteKey];
-		enemy.tileX = spot.x;
-		enemy.tileY = spot.y;
-		enemy.hp = scaledHp;
-		enemy.maxHp = scaledHp;
-		enemy.alive = true;
-		enemy.sprite = spriteKey;
-		this.state.enemies.set(enemy.id, enemy);
+		const scaledHp = ENEMY_MAX_HP + (this.state.floor - 1) * ENEMY_HP_SCALE_PER_FLOOR;
+
+		const cx = Math.floor(this.map.width / 2);
+		const cy = Math.floor(this.map.height / 2);
+		let aggressiveSpot = isWalkable(this.map, cx, cy)
+			? { x: cx, y: cy }
+			: (this.findFloorTile() ?? { x: cx, y: cy });
+		const timidSpot = this.findFloorTileFar(aggressiveSpot) ?? aggressiveSpot;
+
+		this.spawnEnemyAt('boss', spriteKey, aggressiveSpot, scaledHp, 'aggressive');
+		// Timid enemy gets a slightly smaller HP pool so encounters stay snappy.
+		const timidHp = Math.max(10, Math.floor(scaledHp * 0.6));
+		this.spawnEnemyAt('timid', spriteKey, timidSpot, timidHp, 'timid');
+
 		logger.info(
 			{
 				roomId: this.roomId,
-				x: enemy.tileX,
-				y: enemy.tileY,
-				hp: scaledHp,
 				floor: this.state.floor,
 				theme: themeKey,
 				sprite: spriteKey,
+				aggressive: aggressiveSpot,
+				timid: timidSpot,
 			},
-			'enemy spawned',
+			'enemies spawned',
 		);
+	}
+
+	private spawnEnemyAt(
+		id: string,
+		spriteKey: string,
+		spot: { x: number; y: number },
+		hp: number,
+		behavior: 'aggressive' | 'timid',
+	): void {
+		const enemy = new Enemy();
+		enemy.id = id;
+		enemy.name = ENEMY_DISPLAY_NAMES[spriteKey as keyof typeof ENEMY_DISPLAY_NAMES] ?? spriteKey;
+		enemy.tileX = spot.x;
+		enemy.tileY = spot.y;
+		enemy.hp = hp;
+		enemy.maxHp = hp;
+		enemy.alive = true;
+		enemy.sprite = spriteKey;
+		enemy.behavior = behavior;
+		this.state.enemies.set(id, enemy);
+	}
+
+	private findFloorTileFar(from: { x: number; y: number }): { x: number; y: number } | null {
+		// Pick the walkable, unoccupied tile with the largest Chebyshev distance from `from`.
+		let best: { x: number; y: number } | null = null;
+		let bestDist = -1;
+		for (let y = 1; y < this.map.height - 1; y++) {
+			for (let x = 1; x < this.map.width - 1; x++) {
+				if (!isWalkable(this.map, x, y)) continue;
+				if (x === from.x && y === from.y) continue;
+				if (this.tileOccupied(x, y, '')) continue;
+				const d = Math.max(Math.abs(x - from.x), Math.abs(y - from.y));
+				if (d > bestDist) {
+					bestDist = d;
+					best = { x, y };
+				}
+			}
+		}
+		return best;
 	}
 
 	private findFloorTile(): { x: number; y: number } | null {
