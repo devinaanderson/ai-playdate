@@ -8,7 +8,7 @@ import {
 	type ClientMessage,
 	type ServerEvent,
 } from '@ai-playdate/shared';
-import { useGameStore, type PlayerView, type EnemyView, type MapView } from '../ui/store.js';
+import { useGameStore, type PlayerView, type EnemyView, type MapView, type PowerupView } from '../ui/store.js';
 
 /** DOM event names the Phaser scene listens for (combat feedback). */
 export const COMBAT_EVENT = 'ai-playdate:combat';
@@ -22,6 +22,14 @@ export type CombatEventDetail =
 			fromTileY: number;
 			toTileX: number;
 			toTileY: number;
+	  }
+	| {
+			type: 'powerupCollected';
+			sessionId: string;
+			powerupId: string;
+			kind: string;
+			tileX: number;
+			tileY: number;
 	  };
 
 let client: Client | null = null;
@@ -165,6 +173,17 @@ function wireRoomEvents(r: Room): void {
 		useGameStore.getState().removeEnemy(id);
 	});
 
+	$(r.state).powerups.onAdd((pw: any, id: string) => {
+		store.upsertPowerup(toPowerupView(id, pw));
+		$(pw).onChange(() => {
+			useGameStore.getState().upsertPowerup(toPowerupView(id, pw));
+		});
+	});
+
+	$(r.state).powerups.onRemove((_pw: any, id: string) => {
+		useGameStore.getState().removePowerup(id);
+	});
+
 	$(r.state).listen('floor', (_newFloor: number) => {
 		setTimeout(() => {
 			const s = r.state as any;
@@ -185,6 +204,10 @@ function wireRoomEvents(r: Room): void {
 	});
 	r.onMessage('floorCleared', (msg: { floor: number }) => {
 		useGameStore.getState().setFloorCleared(msg.floor);
+	});
+
+	r.onMessage('powerupCollected', (msg: ServerEvent) => {
+		dispatchCombatEvent(msg as CombatEventDetail);
 	});
 
 	r.onLeave(() => {
@@ -212,6 +235,9 @@ function toPlayerView(sessionId: string, p: any): PlayerView {
 		hp: p.hp,
 		maxHp: p.maxHp,
 		attackReadyAt: p.attackReadyAt,
+		bonusDamage: p.bonusDamage ?? 0,
+		bonusMaxHp: p.bonusMaxHp ?? 0,
+		candyCount: p.candyCount ?? 0,
 	};
 }
 
@@ -225,5 +251,14 @@ function toEnemyView(id: string, e: any): EnemyView {
 		maxHp: e.maxHp,
 		alive: e.alive,
 		sprite: e.sprite || DEFAULT_ENEMY_SPRITE,
+	};
+}
+
+function toPowerupView(id: string, pw: any): PowerupView {
+	return {
+		id,
+		kind: pw.kind || 'sitrusBerry',
+		tileX: pw.tileX,
+		tileY: pw.tileY,
 	};
 }

@@ -2,6 +2,7 @@ import { Schema, MapSchema, ArraySchema, type } from '@colyseus/schema';
 import { DEFAULT_DUNGEON_THEME } from '@ai-playdate/shared';
 import { Player } from './Player.js';
 import { Enemy } from './Enemy.js';
+import { Powerup } from './Powerup.js';
 
 export class DungeonState extends Schema {
 	@type('number') width = 0;
@@ -10,6 +11,7 @@ export class DungeonState extends Schema {
 	@type(['number']) tiles = new ArraySchema<number>();
 	@type({ map: Player }) players = new MapSchema<Player>();
 	@type({ map: Enemy }) enemies = new MapSchema<Enemy>();
+	@type({ map: Powerup }) powerups = new MapSchema<Powerup>();
 	@type('number') tick = 0;
 	/** Seed used for dungeon generation (enables reproducible debugging). */
 	@type('string') seed = '';

@@ -13,14 +13,20 @@ import {
 	ENEMY_MAX_HP,
 	FLOOR_CLEAR_DELAY_MS,
 	ENEMY_HP_SCALE_PER_FLOOR,
+	RARE_CANDY_BONUS_DAMAGE,
+	RARE_CANDY_BONUS_MAX_HP,
+	RARE_CANDY_SPAWN_CHANCE,
+	SITRUS_BERRY_PER_FLOOR,
 	type DungeonThemeKey,
 	type ClientMessage,
 	type Direction,
+	type PowerupKind,
 	type TileMapData,
 } from '@ai-playdate/shared';
 import { DungeonState } from './schema/DungeonState.js';
 import { Player } from './schema/Player.js';
 import { Enemy } from './schema/Enemy.js';
+import { Powerup } from './schema/Powerup.js';
 import { generateDungeon } from '../systems/DungeonGenerator.js';
 import { resolveAttack, allEnemiesDefeated } from '../systems/CombatSystem.js';
 import { tickEnemyAI } from '../systems/EnemyAI.js';
@@ -42,6 +48,8 @@ export class DungeonRoom extends Room {
 	private inputs = new Map<string, PlayerInput>();
 	private rng!: seedrandom.PRNG;
 	private floorClearing = false;
+	/** Monotonic counter used to mint unique powerup ids across floors. */
+	private powerupSeq = 0;
 
 	onCreate(_options: unknown): void {
 		const seed = Date.now().toString(36);
@@ -66,6 +74,7 @@ export class DungeonRoom extends Room {
 		}
 
 		this.spawnFloorEnemies();
+		this.spawnFloorPowerups();
 
 		this.onMessage('*', (client, type, message) => {
 			this.handleMessage(client, { type, ...(message ?? {}) } as ClientMessage);
@@ -164,6 +173,8 @@ export class DungeonRoom extends Room {
 
 		this.state.enemies.clear();
 		this.spawnFloorEnemies();
+		this.state.powerups.clear();
+		this.spawnFloorPowerups();
 
 		for (const [sessionId, player] of this.state.players) {
 			const spawn = this.findSpawnTile();
@@ -235,6 +246,111 @@ export class DungeonRoom extends Room {
 		this.state.enemies.set(id, enemy);
 	}
 
+	/**
+	 * Scatter a handful of consumable power-ups across walkable tiles each
+	 * floor. Sitrus Berries are the common pickup; Rare Candies are the rare
+	 * permanent-stat reward.
+	 */
+	private spawnFloorPowerups(): void {
+		const spots: { x: number; y: number }[] = [];
+		const wantBerries = SITRUS_BERRY_PER_FLOOR;
+		const wantCandy = this.rng() < RARE_CANDY_SPAWN_CHANCE ? 1 : 0;
+		const total = wantBerries + wantCandy;
+
+		// Collect candidate tiles: walkable, currently unoccupied by enemies/players/powerups.
+		const candidates: { x: number; y: number }[] = [];
+		for (let y = 1; y < this.map.height - 1; y++) {
+			for (let x = 1; x < this.map.width - 1; x++) {
+				if (!isWalkable(this.map, x, y)) continue;
+				if (this.tileOccupied(x, y, '')) continue;
+				if (this.powerupAt(x, y)) continue;
+				candidates.push({ x, y });
+			}
+		}
+		// Fisher-Yates style shuffle using the seeded RNG, take first `total`.
+		for (let i = candidates.length - 1; i > 0 && spots.length < total; i--) {
+			const j = Math.floor(this.rng() * (i + 1));
+			[candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+		}
+		for (let i = 0; i < total && i < candidates.length; i++) {
+			spots.push(candidates[i]);
+		}
+
+		let idx = 0;
+		for (let i = 0; i < wantBerries && idx < spots.length; i++, idx++) {
+			this.spawnPowerupAt('sitrusBerry', spots[idx]);
+		}
+		for (let i = 0; i < wantCandy && idx < spots.length; i++, idx++) {
+			this.spawnPowerupAt('rareCandy', spots[idx]);
+		}
+
+		logger.info(
+			{
+				roomId: this.roomId,
+				floor: this.state.floor,
+				berries: wantBerries,
+				candy: wantCandy,
+				placed: idx,
+			},
+			'powerups spawned',
+		);
+	}
+
+	private spawnPowerupAt(kind: PowerupKind, spot: { x: number; y: number }): void {
+		const id = `pw-${++this.powerupSeq}`;
+		const pw = new Powerup();
+		pw.id = id;
+		pw.kind = kind;
+		pw.tileX = spot.x;
+		pw.tileY = spot.y;
+		this.state.powerups.set(id, pw);
+	}
+
+	private powerupAt(x: number, y: number): Powerup | null {
+		for (const pw of this.state.powerups.values()) {
+			if (pw.tileX === x && pw.tileY === y) return pw;
+		}
+		return null;
+	}
+
+	/**
+	 * Apply pickup for the player's current tile, if any. Emits a
+	 * `powerupCollected` event for client-side feedback and removes the
+	 * powerup from state. Buffs persist on the Player schema across floors.
+	 */
+	private tryPickupPowerup(player: Player): void {
+		const pw = this.powerupAt(player.tileX, player.tileY);
+		if (!pw) return;
+
+		switch (pw.kind as PowerupKind) {
+			case 'rareCandy':
+				player.bonusMaxHp += RARE_CANDY_BONUS_MAX_HP;
+				player.bonusDamage += RARE_CANDY_BONUS_DAMAGE;
+				player.maxHp += RARE_CANDY_BONUS_MAX_HP;
+				// Heal proportional to the new max so the candy also feels rewarding.
+				player.hp = Math.min(player.maxHp, player.hp + RARE_CANDY_BONUS_MAX_HP);
+				player.candyCount += 1;
+				break;
+			case 'sitrusBerry':
+				player.hp = player.maxHp;
+				break;
+		}
+
+		this.broadcast('powerupCollected', {
+			type: 'powerupCollected',
+			sessionId: player.sessionId,
+			powerupId: pw.id,
+			kind: pw.kind,
+			tileX: pw.tileX,
+			tileY: pw.tileY,
+		});
+		this.state.powerups.delete(pw.id);
+		logger.info(
+			{ roomId: this.roomId, sessionId: player.sessionId, kind: pw.kind, floor: this.state.floor },
+			'powerup picked up',
+		);
+	}
+
 	private findFloorTileFar(from: { x: number; y: number }): { x: number; y: number } | null {
 		// Pick the walkable, unoccupied tile with the largest Chebyshev distance from `from`.
 		let best: { x: number; y: number } | null = null;
@@ -281,6 +397,7 @@ export class DungeonRoom extends Room {
 					player.x = nx * TILE_SIZE;
 					player.y = ny * TILE_SIZE;
 					input.moveCooldownMs = STEP_INTERVAL_MS;
+					this.tryPickupPowerup(player);
 				}
 			}
 		}

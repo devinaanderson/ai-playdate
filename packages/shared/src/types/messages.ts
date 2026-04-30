@@ -25,6 +25,14 @@ export type ServerEvent =
 			toTileY: number;
 	  }
 	| { type: 'gameOver'; winners: string[] }
-	| { type: 'floorCleared'; floor: number };
+	| { type: 'floorCleared'; floor: number }
+	| {
+			type: 'powerupCollected';
+			sessionId: string;
+			powerupId: string;
+			kind: string;
+			tileX: number;
+			tileY: number;
+	  };
 
 export type ServerEventType = ServerEvent['type'];

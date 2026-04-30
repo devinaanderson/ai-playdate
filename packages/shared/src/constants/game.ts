@@ -54,3 +54,29 @@ export const ENEMY_ATTACK_RANGE_TILES = 1;
 
 /** Range (Chebyshev tile distance) within which an enemy will pursue a player. */
 export const ENEMY_AGGRO_RANGE_TILES = 8;
+
+// ---------------------------------------------------------------------------
+// Power-ups
+// ---------------------------------------------------------------------------
+
+/** Power-up identifiers (also used as sprite/texture keys on the client). */
+export const POWERUP_KINDS = ['rareCandy', 'sitrusBerry'] as const;
+export type PowerupKind = (typeof POWERUP_KINDS)[number];
+
+/** Display names used in pickup notifications and tooltips. */
+export const POWERUP_DISPLAY_NAMES: Record<PowerupKind, string> = {
+	rareCandy: 'Rare Candy',
+	sitrusBerry: 'Sitrus Berry',
+};
+
+/** Number of Sitrus Berries to spawn per floor. */
+export const SITRUS_BERRY_PER_FLOOR = 2;
+
+/** Probability (0..1) that a Rare Candy spawns on a given floor. */
+export const RARE_CANDY_SPAWN_CHANCE = 0.5;
+
+/** Permanent bonus max HP granted by a Rare Candy. */
+export const RARE_CANDY_BONUS_MAX_HP = 15;
+
+/** Permanent bonus attack damage granted by a Rare Candy. */
+export const RARE_CANDY_BONUS_DAMAGE = 2;

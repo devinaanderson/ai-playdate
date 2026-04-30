@@ -18,4 +18,10 @@ export class Player extends Schema {
 	@type('number') maxHp: number = PLAYER_MAX_HP;
 	/** Server timestamp (ms) when the attack ability is next usable. */
 	@type('number') attackReadyAt: number = 0;
+	/** Permanent +damage from collected Rare Candies (persists across floors). */
+	@type('number') bonusDamage: number = 0;
+	/** Permanent +max HP from collected Rare Candies (persists across floors). */
+	@type('number') bonusMaxHp: number = 0;
+	/** Number of Rare Candies this player has collected this run. */
+	@type('number') candyCount: number = 0;
 }
