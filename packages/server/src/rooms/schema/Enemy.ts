@@ -1,5 +1,5 @@
 import { Schema, type } from '@colyseus/schema';
-import { DEFAULT_ENEMY_SPRITE, ENEMY_MAX_HP } from '@ai-playdate/shared';
+import { DEFAULT_ENEMY_SPRITE, ENEMY_ATTACK_DAMAGE, ENEMY_MAX_HP, ENEMY_STEP_INTERVAL_MS } from '@ai-playdate/shared';
 
 export type EnemyBehavior = 'aggressive' | 'timid';
 
@@ -20,4 +20,12 @@ export class Enemy extends Schema {
 	@type('number') nextMoveAt: number = 0;
 	/** Server timestamp (ms) when this enemy may attack again. */
 	@type('number') attackReadyAt: number = 0;
+	/** Damage dealt per basic attack (scales with floor). */
+	@type('number') damage: number = ENEMY_ATTACK_DAMAGE;
+	/** Milliseconds between movement steps (scales with floor). */
+	@type('number') stepIntervalMs: number = ENEMY_STEP_INTERVAL_MS;
+	/** Boss flag — clients render bigger and HUD highlights this enemy. */
+	@type('boolean') isBoss: boolean = false;
+	/** Visual scale multiplier — bosses render larger than normal enemies. */
+	@type('number') scale: number = 1;
 }

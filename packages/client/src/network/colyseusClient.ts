@@ -225,5 +225,7 @@ function toEnemyView(id: string, e: any): EnemyView {
 		maxHp: e.maxHp,
 		alive: e.alive,
 		sprite: e.sprite || DEFAULT_ENEMY_SPRITE,
+		isBoss: !!e.isBoss,
+		scale: typeof e.scale === 'number' && e.scale > 0 ? e.scale : 1,
 	};
 }

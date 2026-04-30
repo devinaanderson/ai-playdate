@@ -249,7 +249,7 @@ export class DungeonScene extends Phaser.Scene {
 			const isSelf = p.sessionId === selfSessionId;
 			const desiredKey = p.sprite && this.textures.exists(p.sprite) ? p.sprite : DEFAULT_PLAYER_SPRITE;
 			let sprite = this.sprites.get(p.sessionId);
-			const hpBarY = py - TILE_SIZE / 2 - 12;
+			const hpBarY = py - TILE_SIZE / 2 - 6;
 			if (!sprite) {
 				const ring = this.add.ellipse(
 					px,
@@ -261,11 +261,11 @@ export class DungeonScene extends Phaser.Scene {
 				);
 				const image = this.add.image(px, py, desiredKey);
 				image.setScale(spriteScale);
-				const label = this.add.text(px, py - TILE_SIZE / 2 - 4, p.name, {
+				const label = this.add.text(px, py + TILE_SIZE / 2 + 2, p.name, {
 					fontSize: '10px',
 					color: '#ffffff',
 				});
-				label.setOrigin(0.5, 1);
+				label.setOrigin(0.5, 0);
 				const hpBg = this.add
 					.rectangle(px, hpBarY, HP_BAR_WIDTH, HP_BAR_HEIGHT, 0x000000, 0.65)
 					.setOrigin(0.5, 0.5);
@@ -287,14 +287,14 @@ export class DungeonScene extends Phaser.Scene {
 					ease: 'Linear',
 					onUpdate: () => {
 						sprite!.ring.setPosition(sprite!.image.x, sprite!.image.y + TILE_SIZE / 2 - 4);
-						sprite!.hpBg.setPosition(sprite!.image.x, sprite!.image.y - TILE_SIZE / 2 - 12);
+						sprite!.hpBg.setPosition(sprite!.image.x, sprite!.image.y - TILE_SIZE / 2 - 6);
 						sprite!.hpFill.setPosition(
 							sprite!.image.x - HP_BAR_WIDTH / 2,
-							sprite!.image.y - TILE_SIZE / 2 - 12,
+							sprite!.image.y - TILE_SIZE / 2 - 6,
 						);
 					},
 				});
-				sprite.label.setPosition(px, py - TILE_SIZE / 2 - 4);
+				sprite.label.setPosition(px, py + TILE_SIZE / 2 + 2);
 				sprite.label.setText(p.name);
 			}
 			const ratio = p.maxHp > 0 ? Math.max(0, Math.min(1, p.hp / p.maxHp)) : 0;
@@ -315,27 +315,34 @@ export class DungeonScene extends Phaser.Scene {
 
 	private syncEnemies(enemies: Record<string, EnemyView>): void {
 		const seen = new Set<string>();
-		const spriteScale = TILE_SIZE / SPRITE_PIXEL_SIZE;
+		const baseSpriteScale = TILE_SIZE / SPRITE_PIXEL_SIZE;
 		for (const e of Object.values(enemies)) {
 			seen.add(e.id);
 			const px = e.tileX * TILE_SIZE + TILE_SIZE / 2;
 			const py = e.tileY * TILE_SIZE + TILE_SIZE / 2;
-			const hpBarY = py - TILE_SIZE / 2 - 12;
+			const enemyScale = e.scale > 0 ? e.scale : 1;
+			const spriteScale = baseSpriteScale * enemyScale;
+			const visualHalf = (TILE_SIZE * enemyScale) / 2;
+			const hpBarY = py - visualHalf - 6;
+			const hpBarWidth = e.isBoss ? HP_BAR_WIDTH * 2 : HP_BAR_WIDTH;
+			const hpBarHeight = e.isBoss ? HP_BAR_HEIGHT + 2 : HP_BAR_HEIGHT;
 			const desiredKey = e.sprite && this.textures.exists(e.sprite) ? e.sprite : DEFAULT_ENEMY_SPRITE;
 			let sprite = this.enemySprites.get(e.id);
 			if (!sprite) {
 				const image = this.add.image(px, py, desiredKey);
 				image.setScale(spriteScale);
-				const label = this.add.text(px, py - TILE_SIZE / 2 - 4, e.name, {
-					fontSize: '10px',
-					color: '#ffd1f4',
+				if (e.isBoss) image.setDepth(5);
+				const label = this.add.text(px, py + visualHalf + 2, e.name, {
+					fontSize: e.isBoss ? '12px' : '10px',
+					color: e.isBoss ? '#ff6b6b' : '#ffd1f4',
+					fontStyle: e.isBoss ? 'bold' : 'normal',
 				});
-				label.setOrigin(0.5, 1);
+				label.setOrigin(0.5, 0);
 				const hpBg = this.add
-					.rectangle(px, hpBarY, HP_BAR_WIDTH, HP_BAR_HEIGHT, 0x000000, 0.65)
+					.rectangle(px, hpBarY, hpBarWidth, hpBarHeight, 0x000000, 0.65)
 					.setOrigin(0.5, 0.5);
 				const hpFill = this.add
-					.rectangle(px - HP_BAR_WIDTH / 2, hpBarY, HP_BAR_WIDTH, HP_BAR_HEIGHT, 0xf44336)
+					.rectangle(px - hpBarWidth / 2, hpBarY, hpBarWidth, hpBarHeight, e.isBoss ? 0xff1744 : 0xf44336)
 					.setOrigin(0, 0.5);
 				sprite = { image, label, hpBg, hpFill, spriteKey: desiredKey };
 				this.enemySprites.set(e.id, sprite);
@@ -344,13 +351,17 @@ export class DungeonScene extends Phaser.Scene {
 					sprite.image.setTexture(desiredKey);
 					sprite.spriteKey = desiredKey;
 				}
+				sprite.image.setScale(spriteScale);
 				sprite.image.setPosition(px, py);
-				sprite.label.setPosition(px, py - TILE_SIZE / 2 - 4);
+				sprite.label.setPosition(px, py + visualHalf + 2);
 				sprite.hpBg.setPosition(px, hpBarY);
-				sprite.hpFill.setPosition(px - HP_BAR_WIDTH / 2, hpBarY);
+				sprite.hpBg.width = hpBarWidth;
+				sprite.hpBg.height = hpBarHeight;
+				sprite.hpFill.setPosition(px - hpBarWidth / 2, hpBarY);
+				sprite.hpFill.height = hpBarHeight;
 			}
 			const ratio = e.maxHp > 0 ? Math.max(0, Math.min(1, e.hp / e.maxHp)) : 0;
-			sprite.hpFill.width = HP_BAR_WIDTH * ratio;
+			sprite.hpFill.width = hpBarWidth * ratio;
 			const visible = e.alive;
 			sprite.image.setVisible(visible);
 			sprite.label.setVisible(visible);

@@ -4,15 +4,22 @@ import {
 	isWalkable,
 	TILE_SIZE,
 	TICK_MS,
-	MAX_PLAYERS,
 	PLAYER_SPRITE_KEYS,
 	DUNGEON_THEME_KEYS,
 	DUNGEON_THEMES,
 	DEFAULT_DUNGEON_THEME,
 	ENEMY_DISPLAY_NAMES,
-	ENEMY_MAX_HP,
 	FLOOR_CLEAR_DELAY_MS,
-	ENEMY_HP_SCALE_PER_FLOOR,
+	BOSS_DAMAGE_MULTIPLIER,
+	BOSS_HP_MULTIPLIER,
+	BOSS_MINION_COUNT,
+	BOSS_SPRITE_SCALE,
+	BOSS_STEP_INTERVAL_MS,
+	enemyCountForFloor,
+	enemyDamageForFloor,
+	enemyHpForFloor,
+	enemyStepIntervalForFloor,
+	isBossFloor,
 	type DungeonThemeKey,
 	type ClientMessage,
 	type Direction,
@@ -35,7 +42,7 @@ interface PlayerInput {
 const STEP_INTERVAL_MS = 180;
 
 export class DungeonRoom extends Room {
-	maxClients = MAX_PLAYERS;
+	maxClients = Infinity;
 	state = new DungeonState();
 
 	private map!: TileMapData;
@@ -188,65 +195,214 @@ export class DungeonRoom extends Room {
 		const themeKey = (this.state.theme as DungeonThemeKey) || DEFAULT_DUNGEON_THEME;
 		const theme = DUNGEON_THEMES[themeKey] ?? DUNGEON_THEMES[DEFAULT_DUNGEON_THEME];
 		const spriteKey = theme.enemySprite;
-		const scaledHp = ENEMY_MAX_HP + (this.state.floor - 1) * ENEMY_HP_SCALE_PER_FLOOR;
+		const floor = this.state.floor;
+		const baseHp = enemyHpForFloor(floor);
+		const baseDamage = enemyDamageForFloor(floor);
+		const baseStep = enemyStepIntervalForFloor(floor);
 
+		if (isBossFloor(floor)) {
+			this.spawnBossFloor(spriteKey, floor, baseHp, baseDamage, baseStep);
+			return;
+		}
+
+		const count = enemyCountForFloor(floor);
+		const spots = this.findSpawnSpots(count);
+
+		// First spot is the timid (flee-and-only-attack-when-cornered) enemy near the
+		// map center, mirroring the original demo behavior.
 		const cx = Math.floor(this.map.width / 2);
 		const cy = Math.floor(this.map.height / 2);
-		let aggressiveSpot = isWalkable(this.map, cx, cy)
-			? { x: cx, y: cy }
-			: (this.findFloorTile() ?? { x: cx, y: cy });
-		const timidSpot = this.findFloorTileFar(aggressiveSpot) ?? aggressiveSpot;
+		const timidSpot = this.findFloorTileNear({ x: cx, y: cy }) ?? spots[0];
+		const timidHp = Math.max(10, Math.floor(baseHp * 0.6));
+		this.spawnEnemy({
+			id: 'timid',
+			spriteKey,
+			spot: timidSpot,
+			hp: timidHp,
+			damage: baseDamage,
+			stepIntervalMs: baseStep,
+			behavior: 'timid',
+		});
 
-		this.spawnEnemyAt('boss', spriteKey, aggressiveSpot, scaledHp, 'aggressive');
-		// Timid enemy gets a slightly smaller HP pool so encounters stay snappy.
-		const timidHp = Math.max(10, Math.floor(scaledHp * 0.6));
-		this.spawnEnemyAt('timid', spriteKey, timidSpot, timidHp, 'timid');
+		// Remaining spawns are aggressive chasers placed around the map.
+		let placed = 0;
+		for (const spot of spots) {
+			if (spot.x === timidSpot.x && spot.y === timidSpot.y) continue;
+			this.spawnEnemy({
+				id: `enemy-${placed}`,
+				spriteKey,
+				spot,
+				hp: baseHp,
+				damage: baseDamage,
+				stepIntervalMs: baseStep,
+				behavior: 'aggressive',
+			});
+			placed++;
+			if (placed >= count - 1) break;
+		}
 
 		logger.info(
 			{
 				roomId: this.roomId,
-				floor: this.state.floor,
+				floor,
 				theme: themeKey,
 				sprite: spriteKey,
-				aggressive: aggressiveSpot,
-				timid: timidSpot,
+				count: this.state.enemies.size,
+				baseHp,
+				baseDamage,
+				baseStep,
 			},
 			'enemies spawned',
 		);
 	}
 
-	private spawnEnemyAt(
-		id: string,
+	private spawnBossFloor(
 		spriteKey: string,
-		spot: { x: number; y: number },
-		hp: number,
-		behavior: 'aggressive' | 'timid',
+		floor: number,
+		baseHp: number,
+		baseDamage: number,
+		baseStep: number,
 	): void {
+		const bossSpot = this.findFloorTileFar({ x: 1, y: 1 }) ?? this.findFloorTile() ?? { x: 1, y: 1 };
+		const baseName = ENEMY_DISPLAY_NAMES[spriteKey as keyof typeof ENEMY_DISPLAY_NAMES] ?? spriteKey;
+		const bossHp = baseHp * BOSS_HP_MULTIPLIER;
+		const bossDamage = baseDamage * BOSS_DAMAGE_MULTIPLIER;
+
+		const boss = new Enemy();
+		boss.id = 'boss';
+		boss.name = `Dread ${baseName}`;
+		boss.tileX = bossSpot.x;
+		boss.tileY = bossSpot.y;
+		boss.hp = bossHp;
+		boss.maxHp = bossHp;
+		boss.alive = true;
+		boss.sprite = spriteKey;
+		boss.behavior = 'aggressive';
+		boss.damage = bossDamage;
+		boss.stepIntervalMs = BOSS_STEP_INTERVAL_MS;
+		boss.isBoss = true;
+		boss.scale = BOSS_SPRITE_SCALE;
+		this.state.enemies.set(boss.id, boss);
+
+		// A handful of minions to make the room feel deadly.
+		const minionSpots = this.findSpawnSpots(BOSS_MINION_COUNT + 1);
+		let minionsPlaced = 0;
+		for (const spot of minionSpots) {
+			if (spot.x === bossSpot.x && spot.y === bossSpot.y) continue;
+			this.spawnEnemy({
+				id: `minion-${minionsPlaced}`,
+				spriteKey,
+				spot,
+				hp: Math.max(10, Math.floor(baseHp * 0.75)),
+				damage: baseDamage,
+				stepIntervalMs: baseStep,
+				behavior: 'aggressive',
+			});
+			minionsPlaced++;
+			if (minionsPlaced >= BOSS_MINION_COUNT) break;
+		}
+
+		logger.info(
+			{
+				roomId: this.roomId,
+				floor,
+				sprite: spriteKey,
+				bossHp,
+				bossDamage,
+				minions: minionsPlaced,
+			},
+			'BOSS floor spawned',
+		);
+	}
+
+	private spawnEnemy(opts: {
+		id: string;
+		spriteKey: string;
+		spot: { x: number; y: number };
+		hp: number;
+		damage: number;
+		stepIntervalMs: number;
+		behavior: 'aggressive' | 'timid';
+	}): void {
 		const enemy = new Enemy();
-		enemy.id = id;
-		enemy.name = ENEMY_DISPLAY_NAMES[spriteKey as keyof typeof ENEMY_DISPLAY_NAMES] ?? spriteKey;
-		enemy.tileX = spot.x;
-		enemy.tileY = spot.y;
-		enemy.hp = hp;
-		enemy.maxHp = hp;
+		enemy.id = opts.id;
+		enemy.name = ENEMY_DISPLAY_NAMES[opts.spriteKey as keyof typeof ENEMY_DISPLAY_NAMES] ?? opts.spriteKey;
+		enemy.tileX = opts.spot.x;
+		enemy.tileY = opts.spot.y;
+		enemy.hp = opts.hp;
+		enemy.maxHp = opts.hp;
 		enemy.alive = true;
-		enemy.sprite = spriteKey;
-		enemy.behavior = behavior;
-		this.state.enemies.set(id, enemy);
+		enemy.sprite = opts.spriteKey;
+		enemy.behavior = opts.behavior;
+		enemy.damage = opts.damage;
+		enemy.stepIntervalMs = opts.stepIntervalMs;
+		enemy.isBoss = false;
+		enemy.scale = 1;
+		this.state.enemies.set(opts.id, enemy);
+	}
+
+	/**
+	 * Collect up to `count` walkable, unoccupied tiles spread across the map,
+	 * sorted by distance from the top-left player spawn cluster (descending) so
+	 * enemies don't all spawn on top of the player.
+	 */
+	private findSpawnSpots(count: number): { x: number; y: number }[] {
+		const candidates: { x: number; y: number; score: number }[] = [];
+		for (let y = 1; y < this.map.height - 1; y++) {
+			for (let x = 1; x < this.map.width - 1; x++) {
+				if (!isWalkable(this.map, x, y)) continue;
+				if (this.tileOccupied(x, y, '')) continue;
+				// Bias score: prefer tiles further from (1,1) (player spawn corner)
+				// with a small deterministic jitter so layouts feel varied.
+				const dist = Math.max(Math.abs(x - 1), Math.abs(y - 1));
+				const jitter = ((x * 73856093) ^ (y * 19349663)) & 0xff;
+				candidates.push({ x, y, score: dist * 100 + (jitter % 100) });
+			}
+		}
+		candidates.sort((a, b) => b.score - a.score);
+		const out: { x: number; y: number }[] = [];
+		const minSep = 3;
+		for (const c of candidates) {
+			if (out.length >= count) break;
+			let ok = true;
+			for (const o of out) {
+				if (Math.max(Math.abs(o.x - c.x), Math.abs(o.y - c.y)) < minSep) {
+					ok = false;
+					break;
+				}
+			}
+			if (ok) out.push({ x: c.x, y: c.y });
+		}
+		// If the separation filter starved us, top up with whatever is left.
+		if (out.length < count) {
+			for (const c of candidates) {
+				if (out.length >= count) break;
+				if (out.some((o) => o.x === c.x && o.y === c.y)) continue;
+				out.push({ x: c.x, y: c.y });
+			}
+		}
+		return out;
 	}
 
 	private findFloorTileFar(from: { x: number; y: number }): { x: number; y: number } | null {
-		// Pick the walkable, unoccupied tile with the largest Chebyshev distance from `from`.
+		// Pick the walkable, unoccupied tile with the largest distance from `from`.
+		// Players spawn from the top-left scan order, so we score with Chebyshev
+		// distance from `from` plus a small bias toward the bottom-right of the
+		// map. That keeps the aggressive enemy away from both the timid spawn
+		// (center) AND the player spawn cluster (top-left).
 		let best: { x: number; y: number } | null = null;
-		let bestDist = -1;
+		let bestScore = -Infinity;
 		for (let y = 1; y < this.map.height - 1; y++) {
 			for (let x = 1; x < this.map.width - 1; x++) {
 				if (!isWalkable(this.map, x, y)) continue;
 				if (x === from.x && y === from.y) continue;
 				if (this.tileOccupied(x, y, '')) continue;
-				const d = Math.max(Math.abs(x - from.x), Math.abs(y - from.y));
-				if (d > bestDist) {
-					bestDist = d;
+				const cheb = Math.max(Math.abs(x - from.x), Math.abs(y - from.y));
+				// Bias: corners closer to (width-1, height-1) win ties.
+				const bias = (x + y) / (this.map.width + this.map.height);
+				const score = cheb + bias;
+				if (score > bestScore) {
+					bestScore = score;
 					best = { x, y };
 				}
 			}
@@ -261,6 +417,29 @@ export class DungeonRoom extends Room {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Find the walkable, unoccupied tile with the smallest Chebyshev distance
+	 * from `from`. Used so the timid enemy spawns near the map center even when
+	 * the exact center tile is a wall.
+	 */
+	private findFloorTileNear(from: { x: number; y: number }): { x: number; y: number } | null {
+		let best: { x: number; y: number } | null = null;
+		let bestDist = Infinity;
+		for (let y = 1; y < this.map.height - 1; y++) {
+			for (let x = 1; x < this.map.width - 1; x++) {
+				if (!isWalkable(this.map, x, y)) continue;
+				if (this.tileOccupied(x, y, '')) continue;
+				const d = Math.max(Math.abs(x - from.x), Math.abs(y - from.y));
+				if (d < bestDist) {
+					bestDist = d;
+					best = { x, y };
+					if (d === 0) return best;
+				}
+			}
+		}
+		return best;
 	}
 
 	private update(dt: number): void {

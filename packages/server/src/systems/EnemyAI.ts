@@ -51,12 +51,10 @@ export function tickEnemyAI(state: DungeonState, map: TileMapData, now: number):
 		const cheb = Math.max(Math.abs(dx), Math.abs(dy));
 
 		if (enemy.behavior === 'timid') {
-			const tickResult = tickTimid(state, map, enemy, target, dx, dy, cheb, now);
-			if (tickResult.event) events.push(tickResult.event);
-			if (tickResult.damageEvent) {
-				events.push(tickResult.damageEvent);
-				anyPlayerHit = true;
-			}
+			tickTimid(state, map, enemy, dx, dy, cheb, now);
+			// If the timid enemy got cornered this tick, it flipped to 'aggressive'.
+			// Fall through so the aggressive logic runs immediately on the next tick;
+			// for now, just continue.
 			continue;
 		}
 
@@ -65,7 +63,7 @@ export function tickEnemyAI(state: DungeonState, map: TileMapData, now: number):
 		if (cheb <= ENEMY_ATTACK_RANGE_TILES) {
 			if (now >= enemy.attackReadyAt) {
 				enemy.attackReadyAt = now + ENEMY_ATTACK_COOLDOWN_MS;
-				const dmg = ENEMY_ATTACK_DAMAGE;
+				const dmg = enemy.damage > 0 ? enemy.damage : ENEMY_ATTACK_DAMAGE;
 				const before = target.hp;
 				target.hp = Math.max(0, target.hp - dmg);
 				const dealt = before - target.hp;
@@ -94,12 +92,13 @@ export function tickEnemyAI(state: DungeonState, map: TileMapData, now: number):
 		}
 
 		if (now < enemy.nextMoveAt) continue;
+		const stepInterval = enemy.stepIntervalMs > 0 ? enemy.stepIntervalMs : ENEMY_STEP_INTERVAL_MS;
 		const stepped = stepTowards(state, map, enemy, dx, dy);
 		if (stepped) {
-			enemy.nextMoveAt = now + ENEMY_STEP_INTERVAL_MS;
+			enemy.nextMoveAt = now + stepInterval;
 		} else {
 			// Slight back-off so we don't pathfind every tick when boxed in.
-			enemy.nextMoveAt = now + Math.floor(ENEMY_STEP_INTERVAL_MS / 2);
+			enemy.nextMoveAt = now + Math.floor(stepInterval / 2);
 		}
 	}
 
@@ -109,67 +108,37 @@ export function tickEnemyAI(state: DungeonState, map: TileMapData, now: number):
 
 /**
  * Timid enemy step: try to move away from the closest player when within
- * aggro range. If cornered (no walkable + unoccupied tile that increases
- * Chebyshev distance to the player) AND already adjacent to that player,
- * lash out with the standard enemy attack on cooldown.
+ * aggro range. If there is no walkable+unoccupied neighbor that strictly
+ * increases distance from the player, the enemy is considered cornered and
+ * permanently flips to 'aggressive' behavior — the next tick will chase.
  */
 function tickTimid(
 	state: DungeonState,
 	map: TileMapData,
 	enemy: Enemy,
-	target: Player,
 	dx: number,
 	dy: number,
 	cheb: number,
 	now: number,
-): { event: ServerEvent | null; damageEvent: ServerEvent | null } {
+): void {
 	if (cheb > ENEMY_AGGRO_RANGE_TILES) {
-		return { event: null, damageEvent: null };
+		return;
 	}
 
 	if (now < enemy.nextMoveAt) {
-		return { event: null, damageEvent: null };
+		return;
 	}
 
 	const fled = stepAwayFrom(state, map, enemy, dx, dy);
 	if (fled) {
-		enemy.nextMoveAt = now + ENEMY_STEP_INTERVAL_MS;
-		return { event: null, damageEvent: null };
+		enemy.nextMoveAt = now + (enemy.stepIntervalMs > 0 ? enemy.stepIntervalMs : ENEMY_STEP_INTERVAL_MS);
+		return;
 	}
 
-	// Couldn't flee. Slow down decision cadence so we don't churn every tick.
-	enemy.nextMoveAt = now + Math.floor(ENEMY_STEP_INTERVAL_MS / 2);
-
-	// Cornered: if the player is within attack range, fight back.
-	if (cheb <= ENEMY_ATTACK_RANGE_TILES && now >= enemy.attackReadyAt) {
-		enemy.attackReadyAt = now + ENEMY_ATTACK_COOLDOWN_MS;
-		const dmg = ENEMY_ATTACK_DAMAGE;
-		const before = target.hp;
-		target.hp = Math.max(0, target.hp - dmg);
-		const dealt = before - target.hp;
-		const attackEvent: ServerEvent = {
-			type: 'attackPerformed',
-			sessionId: enemy.id,
-			attackerSpriteKey: enemy.sprite,
-			fromTileX: enemy.tileX,
-			fromTileY: enemy.tileY,
-			toTileX: target.tileX,
-			toTileY: target.tileY,
-		};
-		const damageEvent: ServerEvent | null =
-			dealt > 0
-				? {
-						type: 'damage',
-						targetId: target.sessionId,
-						amount: dealt,
-						tileX: target.tileX,
-						tileY: target.tileY,
-					}
-				: null;
-		return { event: attackEvent, damageEvent };
-	}
-
-	return { event: null, damageEvent: null };
+	// Cornered with nowhere to run — permanently switch to aggressive behavior.
+	// Subsequent ticks will run the standard chase/attack loop.
+	enemy.behavior = 'aggressive';
+	enemy.nextMoveAt = now + Math.floor((enemy.stepIntervalMs > 0 ? enemy.stepIntervalMs : ENEMY_STEP_INTERVAL_MS) / 2);
 }
 
 /**

@@ -71,7 +71,13 @@ export function App() {
 							maxLength={16}
 						/>
 					</label>
-					<div style={{ display: 'grid', gridTemplateColumns: `repeat(${PLAYER_SPRITE_KEYS.length}, 1fr)`, gap: 8 }}>
+					<div
+						style={{
+							display: 'grid',
+							gridTemplateColumns: `repeat(${PLAYER_SPRITE_KEYS.length}, 1fr)`,
+							gap: 8,
+						}}
+					>
 						{PLAYER_SPRITE_KEYS.map((key) => (
 							<button
 								key={key}
@@ -101,6 +107,7 @@ export function App() {
 					>
 						{status === 'connecting' ? 'Connecting...' : 'Host New Dungeon'}
 					</button>
+					<div style={styles.divider}>— or join an existing room —</div>
 					<button
 						style={{ ...styles.button, background: '#ff9800' }}
 						onClick={() => void joinRandomRoom(name, selectedSprite)}
@@ -108,7 +115,6 @@ export function App() {
 					>
 						Join Random Dungeon
 					</button>
-					<div style={styles.divider}>— or join an existing room —</div>
 					<label style={styles.label}>
 						Room Code
 						<input

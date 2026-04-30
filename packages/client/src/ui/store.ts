@@ -21,6 +21,8 @@ export interface EnemyView {
 	maxHp: number;
 	alive: boolean;
 	sprite: string;
+	isBoss: boolean;
+	scale: number;
 }
 
 export interface MapView {
