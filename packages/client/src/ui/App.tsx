@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import { ATTACK_COOLDOWN_MS, FLOOR_CLEAR_DELAY_MS, PLAYER_SPRITE_KEYS } from '@ai-playdate/shared';
 import { useGameStore } from './store.js';
-import { createRoom, joinRoomByCode, leaveRoom } from '../network/colyseusClient.js';
+import { createRoom, joinRoomByCode, joinRandomRoom, leaveRoom } from '../network/colyseusClient.js';
 import { createPhaserGame } from '../phaser/PhaserGame.js';
 
 const SPRITE_COLORS: Record<string, string> = {
@@ -71,7 +71,7 @@ export function App() {
 							maxLength={16}
 						/>
 					</label>
-					<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+					<div style={{ display: 'grid', gridTemplateColumns: `repeat(${PLAYER_SPRITE_KEYS.length}, 1fr)`, gap: 8 }}>
 						{PLAYER_SPRITE_KEYS.map((key) => (
 							<button
 								key={key}
@@ -101,14 +101,24 @@ export function App() {
 					>
 						{status === 'connecting' ? 'Connecting...' : 'Host New Dungeon'}
 					</button>
+					<button
+						style={{ ...styles.button, background: '#ff9800' }}
+						onClick={() => void joinRandomRoom(name, selectedSprite)}
+						disabled={status === 'connecting'}
+					>
+						Join Random Dungeon
+					</button>
 					<div style={styles.divider}>— or join an existing room —</div>
 					<label style={styles.label}>
 						Room Code
 						<input
 							style={styles.input}
 							value={joinCode}
-							onChange={(e) => setJoinCode(e.target.value)}
-							placeholder="Enter room code"
+							onChange={(e) => setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+							placeholder="0000"
+							maxLength={4}
+							pattern="[0-9]*"
+							inputMode="numeric"
 						/>
 					</label>
 					<button
@@ -233,7 +243,6 @@ const styles: Record<string, React.CSSProperties> = {
 		borderRadius: 6,
 		cursor: 'pointer',
 		color: '#eee',
-		minWidth: 60,
 	},
 	input: {
 		padding: 8,

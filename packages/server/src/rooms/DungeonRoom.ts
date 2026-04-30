@@ -51,6 +51,11 @@ export class DungeonRoom extends Room {
 		// Pick the biome theme once for the run; it persists across all floors.
 		this.state.theme = DUNGEON_THEME_KEYS[Math.floor(this.rng() * DUNGEON_THEME_KEYS.length)];
 
+		const roomCode = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+		this.state.roomCode = roomCode;
+		(this.listing as any).roomCode = roomCode;
+		void this.setMetadata({ roomCode });
+
 		this.map = generateDungeon({ seed });
 		this.state.width = this.map.width;
 		this.state.height = this.map.height;

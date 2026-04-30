@@ -54,13 +54,29 @@ export async function createRoom(name: string, sprite: string): Promise<Room> {
 	}
 }
 
-/** Joiner connects to an existing room by its room code. */
+/** Joiner connects to an existing room by its 4-digit room code. */
 export async function joinRoomByCode(code: string, name: string, sprite: string): Promise<Room> {
 	const store = useGameStore.getState();
 	store.setStatus('connecting');
 	try {
 		const c = getClient();
-		const r = await c.joinById(code, { name, sprite });
+		const r = await c.join(DUNGEON_ROOM_NAME, { name, sprite, roomCode: code });
+		setupRoom(r);
+		return r;
+	} catch (err) {
+		const message = err instanceof Error ? err.message : String(err);
+		store.setStatus('error', message);
+		throw err;
+	}
+}
+
+/** Join the first available open dungeon. */
+export async function joinRandomRoom(name: string, sprite: string): Promise<Room> {
+	const store = useGameStore.getState();
+	store.setStatus('connecting');
+	try {
+		const c = getClient();
+		const r = await c.join(DUNGEON_ROOM_NAME, { name, sprite });
 		setupRoom(r);
 		return r;
 	} catch (err) {
@@ -81,10 +97,16 @@ function setupRoom(r: Room): void {
 	// it arrives in the first state patch. Push immediately if it happens to be ready,
 	// then also push on the very first state change so we cover the async case.
 	const state = r.state as any;
+	if (state.roomCode) {
+		store.setRoomCode(state.roomCode);
+	}
 	if (state.width > 0 && state.tiles.length > 0) {
 		pushMapToStore(state);
 	}
 	r.onStateChange.once((s: any) => {
+		if (s.roomCode) {
+			useGameStore.getState().setRoomCode(s.roomCode);
+		}
 		if (s.width > 0 && s.tiles.length > 0 && !useGameStore.getState().map) {
 			pushMapToStore(s);
 		}
