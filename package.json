@@ -1,0 +1,26 @@
+{
+	"name": "ai-playdate",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Real-time co-op Pokemon Mystery Dungeon browser game",
+	"workspaces": [
+		"packages/shared",
+		"packages/server",
+		"packages/client"
+	],
+	"scripts": {
+		"build": "npm run build --workspace=@ai-playdate/shared && npm run build --workspace=@ai-playdate/server && npm run build --workspace=@ai-playdate/client",
+		"build:shared": "npm run build --workspace=@ai-playdate/shared",
+		"dev:server": "npm run dev --workspace=@ai-playdate/server",
+		"dev:client": "npm run dev --workspace=@ai-playdate/client",
+		"dev": "npm run build:shared && concurrently -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
+		"typecheck": "tsc -b"
+	},
+	"devDependencies": {
+		"concurrently": "^9.1.0",
+		"typescript": "^5.6.3"
+	},
+	"engines": {
+		"node": ">=20"
+	}
+}
