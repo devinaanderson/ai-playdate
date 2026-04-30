@@ -16,7 +16,7 @@ const gameServer = new Server({
 	transport: new WebSocketTransport({ server: httpServer }),
 });
 
-gameServer.define(DUNGEON_ROOM_NAME, DungeonRoom);
+gameServer.define(DUNGEON_ROOM_NAME, DungeonRoom).filterBy(['roomCode']);
 
 const port = Number(process.env.PORT ?? SERVER_PORT);
 gameServer.listen(port).then(() => {

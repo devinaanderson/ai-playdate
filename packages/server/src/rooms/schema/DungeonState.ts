@@ -23,4 +23,6 @@ export class DungeonState extends Schema {
 	 * stays consistent from start to finish.
 	 */
 	@type('string') theme: string = DEFAULT_DUNGEON_THEME;
+	/** 4-digit numeric room code for player-friendly sharing. */
+	@type('string') roomCode = '';
 }
