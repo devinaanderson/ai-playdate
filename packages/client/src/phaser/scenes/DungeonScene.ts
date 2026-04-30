@@ -11,10 +11,12 @@ import {
 	type DungeonThemeKey,
 	type Direction,
 } from '@ai-playdate/shared';
-import { useGameStore, type EnemyView, type MapView, type PlayerView } from '../../ui/store.js';
+import { useGameStore, type EnemyView, type MapView, type PlayerView, type PowerupView } from '../../ui/store.js';
 import { send, COMBAT_EVENT, type CombatEventDetail } from '../../network/colyseusClient.js';
 import { SPRITE_PIXEL_SIZE } from '../sprites/playerSprites.js';
 import { FLOOR_VARIANT_COUNT, WALL_TOP_HEIGHT, tileTextureKey } from '../sprites/tileSprites.js';
+import { POWERUP_DISPLAY_NAMES, type PowerupKind } from '@ai-playdate/shared';
+import { powerupTextureKey } from '../sprites/powerupSprites.js';
 
 const HP_BAR_WIDTH = TILE_SIZE - 8;
 const HP_BAR_HEIGHT = 4;
@@ -51,12 +53,20 @@ interface EnemySprite {
 	spriteKey: string;
 }
 
+interface PowerupSprite {
+	image: Phaser.GameObjects.Image;
+	bobBaseY: number;
+	tween: Phaser.Tweens.Tween;
+	kind: string;
+}
+
 export class DungeonScene extends Phaser.Scene {
 	private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
 	private wasd!: Record<'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
 	private attackKey!: Phaser.Input.Keyboard.Key;
 	private sprites = new Map<string, PlayerSprite>();
 	private enemySprites = new Map<string, EnemySprite>();
+	private powerupSprites = new Map<string, PowerupSprite>();
 	private lastDirSent: Direction | 'stop' | null = null;
 	private lastAttackSentAt = 0;
 	private unsubscribe?: () => void;
@@ -97,6 +107,7 @@ export class DungeonScene extends Phaser.Scene {
 			if (this.mapBuilt) {
 				this.syncPlayers(state.players, state.selfSessionId);
 				this.syncEnemies(state.enemies);
+				this.syncPowerups(state.powerups);
 			}
 		});
 
@@ -107,6 +118,7 @@ export class DungeonScene extends Phaser.Scene {
 			this.currentMapRef = s.map;
 			this.syncPlayers(s.players, s.selfSessionId);
 			this.syncEnemies(s.enemies);
+			this.syncPowerups(s.powerups);
 		}
 
 		this.combatHandler = (event: Event) => {
@@ -115,6 +127,8 @@ export class DungeonScene extends Phaser.Scene {
 				this.spawnDamageText(detail.tileX, detail.tileY, detail.amount);
 			} else if (detail.type === 'attackPerformed') {
 				this.spawnAttackEffect(detail);
+			} else if (detail.type === 'powerupCollected') {
+				this.spawnPickupText(detail.tileX, detail.tileY, detail.kind);
 			}
 		};
 		window.addEventListener(COMBAT_EVENT, this.combatHandler);
@@ -207,6 +221,12 @@ export class DungeonScene extends Phaser.Scene {
 			es.hpFill.destroy();
 		}
 		this.enemySprites.clear();
+
+		for (const ps of this.powerupSprites.values()) {
+			ps.tween.stop();
+			ps.image.destroy();
+		}
+		this.powerupSprites.clear();
 
 		this.mapBuilt = false;
 	}
@@ -377,6 +397,76 @@ export class DungeonScene extends Phaser.Scene {
 				this.enemySprites.delete(id);
 			}
 		}
+	}
+
+	private syncPowerups(powerups: Record<string, PowerupView>): void {
+		const seen = new Set<string>();
+		const spriteScale = TILE_SIZE / SPRITE_PIXEL_SIZE;
+		for (const pw of Object.values(powerups)) {
+			seen.add(pw.id);
+			const px = pw.tileX * TILE_SIZE + TILE_SIZE / 2;
+			const py = pw.tileY * TILE_SIZE + TILE_SIZE / 2;
+			const texKey = powerupTextureKey(pw.kind);
+			const fallbackKey = this.textures.exists(texKey) ? texKey : powerupTextureKey('sitrusBerry');
+			let sprite = this.powerupSprites.get(pw.id);
+			if (!sprite) {
+				const image = this.add.image(px, py, fallbackKey);
+				image.setScale(spriteScale);
+				image.setDepth(1);
+				const tween = this.tweens.add({
+					targets: image,
+					y: py - 3,
+					duration: 700,
+					ease: 'Sine.easeInOut',
+					yoyo: true,
+					repeat: -1,
+				});
+				sprite = { image, bobBaseY: py, tween, kind: pw.kind };
+				this.powerupSprites.set(pw.id, sprite);
+			} else if (sprite.bobBaseY !== py || sprite.kind !== pw.kind) {
+				sprite.tween.stop();
+				sprite.image.setTexture(fallbackKey);
+				sprite.image.setPosition(px, py);
+				sprite.bobBaseY = py;
+				sprite.kind = pw.kind;
+				sprite.tween = this.tweens.add({
+					targets: sprite.image,
+					y: py - 3,
+					duration: 700,
+					ease: 'Sine.easeInOut',
+					yoyo: true,
+					repeat: -1,
+				});
+			}
+		}
+		for (const [id, sprite] of this.powerupSprites) {
+			if (!seen.has(id)) {
+				sprite.tween.stop();
+				sprite.image.destroy();
+				this.powerupSprites.delete(id);
+			}
+		}
+	}
+
+	private spawnPickupText(tileX: number, tileY: number, kind: string): void {
+		const x = tileX * TILE_SIZE + TILE_SIZE / 2;
+		const y = tileY * TILE_SIZE + TILE_SIZE / 2;
+		const display = POWERUP_DISPLAY_NAMES[kind as PowerupKind] ?? kind;
+		const isCandy = kind === 'rareCandy';
+		const text = this.add.text(x, y, `+ ${display}!`, {
+			fontSize: isCandy ? '16px' : '13px',
+			color: isCandy ? '#ffd86b' : '#9aff8a',
+			fontStyle: 'bold',
+		});
+		text.setOrigin(0.5, 1);
+		this.tweens.add({
+			targets: text,
+			y: y - 36,
+			alpha: 0,
+			duration: 1100,
+			ease: 'Cubic.easeOut',
+			onComplete: () => text.destroy(),
+		});
 	}
 
 	private spawnDamageText(tileX: number, tileY: number, amount: number): void {

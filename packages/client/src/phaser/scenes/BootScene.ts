@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { generatePlayerSpriteTextures } from '../sprites/playerSprites.js';
 import { generateThemeTileTextures } from '../sprites/tileSprites.js';
+import { generatePowerupSpriteTextures } from '../sprites/powerupSprites.js';
 
 /**
  * BootScene generates pixel-art textures procedurally and then transitions to
@@ -15,6 +16,7 @@ export class BootScene extends Phaser.Scene {
 	create(): void {
 		generatePlayerSpriteTextures(this);
 		generateThemeTileTextures(this);
+		generatePowerupSpriteTextures(this);
 		this.scene.start('DungeonScene');
 	}
 }

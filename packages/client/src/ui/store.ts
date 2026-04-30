@@ -10,6 +10,9 @@ export interface PlayerView {
 	hp: number;
 	maxHp: number;
 	attackReadyAt: number;
+	bonusDamage: number;
+	bonusMaxHp: number;
+	candyCount: number;
 }
 
 export interface EnemyView {
@@ -23,6 +26,13 @@ export interface EnemyView {
 	sprite: string;
 	isBoss: boolean;
 	scale: number;
+}
+
+export interface PowerupView {
+	id: string;
+	kind: string;
+	tileX: number;
+	tileY: number;
 }
 
 export interface MapView {
@@ -43,6 +53,7 @@ interface GameStore {
 	roomCode: string | null;
 	players: Record<string, PlayerView>;
 	enemies: Record<string, EnemyView>;
+	powerups: Record<string, PowerupView>;
 	map: MapView | null;
 	gameOver: boolean;
 	winners: string[];
@@ -56,6 +67,8 @@ interface GameStore {
 	removePlayer: (sessionId: string) => void;
 	upsertEnemy: (e: EnemyView) => void;
 	removeEnemy: (id: string) => void;
+	upsertPowerup: (p: PowerupView) => void;
+	removePowerup: (id: string) => void;
 	setGameOver: (winners: string[]) => void;
 	setFloor: (floor: number) => void;
 	setFloorCleared: (floor: number) => void;
@@ -70,6 +83,7 @@ export const useGameStore = create<GameStore>((set) => ({
 	roomCode: null,
 	players: {},
 	enemies: {},
+	powerups: {},
 	map: null,
 	gameOver: false,
 	winners: [],
@@ -93,6 +107,13 @@ export const useGameStore = create<GameStore>((set) => ({
 			delete next[id];
 			return { enemies: next };
 		}),
+	upsertPowerup: (p) => set((s) => ({ powerups: { ...s.powerups, [p.id]: p } })),
+	removePowerup: (id) =>
+		set((s) => {
+			const next = { ...s.powerups };
+			delete next[id];
+			return { powerups: next };
+		}),
 	setGameOver: (winners) => set({ gameOver: true, winners }),
 	setFloor: (floor) => set({ floor }),
 	setFloorCleared: (floor) => set({ floorCleared: true, floor }),
@@ -105,6 +126,7 @@ export const useGameStore = create<GameStore>((set) => ({
 			roomCode: null,
 			players: {},
 			enemies: {},
+			powerups: {},
 			map: null,
 			gameOver: false,
 			winners: [],

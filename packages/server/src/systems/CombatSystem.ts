@@ -41,7 +41,7 @@ export function resolveAttack(state: DungeonState, attacker: Player, now: number
 		toTileY: target.tileY,
 	});
 
-	const dmg = ATTACK_DAMAGE;
+	const dmg = ATTACK_DAMAGE + (attacker.bonusDamage ?? 0);
 	target.hp = Math.max(0, target.hp - dmg);
 	events.push({
 		type: 'damage',
