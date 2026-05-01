@@ -29,7 +29,7 @@ export const ENEMY_MAX_HP = 50;
 export const ATTACK_DAMAGE = 10;
 
 /** Cooldown for the basic attack ability (ms). */
-export const ATTACK_COOLDOWN_MS = 600;
+export const ATTACK_COOLDOWN_MS = 500;
 
 /** Maximum range (in tiles, Chebyshev distance) for the basic attack. */
 export const ATTACK_RANGE_TILES = 3;

@@ -1,0 +1,27 @@
+# Render Infrastructure as Code — game server (Colyseus + Express)
+# Docs: https://render.com/docs/infrastructure-as-code
+#
+# First-time setup:
+#   1. Push this file to GitHub
+#   2. Go to https://dashboard.render.com/new/iac and connect your repo
+#   3. Render will detect this file and create the service
+#
+# The service name below becomes part of your URL:
+#   https://pmd.onrender.com
+#
+# After deploy, set VITE_SERVER_URL in Netlify to:
+#   wss://pmd.onrender.com
+
+services:
+    - type: web
+      name: pmd
+      runtime: docker
+      plan: free
+      region: oregon # closest US west; change to "frankfurt" for EU
+
+      # Render injects PORT automatically; our server already reads process.env.PORT
+      healthCheckPath: /health
+
+      envVars:
+          - key: NODE_ENV
+            value: production

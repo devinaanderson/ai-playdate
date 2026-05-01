@@ -1,0 +1,20 @@
+# Netlify configuration — static game client
+# Docs: https://docs.netlify.com/configure-builds/file-based-configuration/
+#
+# Set the VITE_SERVER_URL environment variable in the Netlify UI (or below
+# under [build.environment]) to point at your Render server:
+#   VITE_SERVER_URL = "wss://ai-playdate.onrender.com"
+
+[build]
+  command = "npm run build:shared && npm run build --workspace=@ai-playdate/client"
+  publish = "packages/client/dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  # VITE_SERVER_URL = "wss://ai-playdate.onrender.com"   # uncomment and set your app URL
+
+# SPA fallback — React handles client-side routing
+[[redirects]]
+  from   = "/*"
+  to     = "/index.html"
+  status = 200

@@ -1,0 +1,9 @@
+.git
+.github
+node_modules
+packages/client
+packages/*/node_modules
+packages/*/dist
+packages/*/.tsbuildinfo
+*.md
+docs/
