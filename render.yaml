@@ -1,16 +1,15 @@
-# Render Infrastructure as Code — game server (Colyseus + Express)
+# Render Infrastructure as Code — single service (Colyseus server + Vite client)
 # Docs: https://render.com/docs/infrastructure-as-code
+#
+# The Express server serves the compiled Vite client as static files in production.
+# No separate client hosting needed — everything runs from one URL.
 #
 # First-time setup:
 #   1. Push this file to GitHub
 #   2. Go to https://dashboard.render.com/new/iac and connect your repo
-#   3. Render will detect this file and create the service
+#   3. Render detects this file and creates the service
 #
-# The service name below becomes part of your URL:
-#   https://pmd.onrender.com
-#
-# After deploy, set VITE_SERVER_URL in Netlify to:
-#   wss://pmd.onrender.com
+# Your game will be live at: https://pmd-v4v1.onrender.com
 
 services:
     - type: web

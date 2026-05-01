@@ -37,7 +37,13 @@ let room: Room | null = null;
 
 function getClient(): Client {
 	if (client) return client;
-	const url = import.meta.env.VITE_SERVER_URL ?? `ws://${window.location.hostname}:${SERVER_PORT}`;
+	const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+	// In dev, connect directly to the Colyseus port.
+	// In production (single-origin Render deploy), use the same host.
+	const defaultUrl = import.meta.env.DEV
+		? `${proto}://localhost:${SERVER_PORT}`
+		: `${proto}://${window.location.host}`;
+	const url = import.meta.env.VITE_SERVER_URL ?? defaultUrl;
 	client = new Client(url);
 	return client;
 }

@@ -6,17 +6,20 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/shared/package.json  ./packages/shared/
 COPY packages/server/package.json  ./packages/server/
+COPY packages/client/package.json  ./packages/client/
 
-# Install all deps (dev included – needed for tsc)
-RUN npm ci --workspace=@ai-playdate/shared --workspace=@ai-playdate/server --include-workspace-root
+# Install all deps (dev included – needed for tsc + vite)
+RUN npm ci --include-workspace-root
 
 # Copy source
 COPY packages/shared/ ./packages/shared/
 COPY packages/server/ ./packages/server/
+COPY packages/client/ ./packages/client/
 
-# Compile shared first (server references it via project references)
+# Build in dependency order
 RUN npm run build --workspace=@ai-playdate/shared
 RUN npm run build --workspace=@ai-playdate/server
+RUN npm run build --workspace=@ai-playdate/client
 
 # ── Stage 2: run ─────────────────────────────────────────────────────────────
 FROM node:20-alpine AS runner
@@ -26,12 +29,14 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/shared/package.json  ./packages/shared/
 COPY packages/server/package.json  ./packages/server/
+COPY packages/client/package.json  ./packages/client/
 
 RUN npm ci --workspace=@ai-playdate/shared --workspace=@ai-playdate/server --include-workspace-root --omit=dev
 
 # Copy compiled output from builder
-COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
-COPY --from=builder /app/packages/server/dist  ./packages/server/dist
+COPY --from=builder /app/packages/shared/dist  ./packages/shared/dist
+COPY --from=builder /app/packages/server/dist   ./packages/server/dist
+COPY --from=builder /app/packages/client/dist   ./packages/client/dist
 
 EXPOSE 8080
 ENV NODE_ENV=production
